@@ -35,13 +35,13 @@
   },
   "homepage": "https://github.com/microsoft/sarif-js-sdk/tree/main/packages/eslint-formatter-sarif#readme",
   "dependencies": {
-    "eslint": "^8.9.0",
+    "eslint": "^10.17.0",
     "jschardet": "^3.1.4",
     "lodash": "^4.18.1",
     "utf8": "^3.0.0"
   },
   "devDependencies": {
-    "rewire": "^6.0.0",
+    "rewire": "^9.0.1",
     "semver-regex": "^3.1.4"
   },
   "release-it": {
