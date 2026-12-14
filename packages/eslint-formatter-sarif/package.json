@@ -41,6 +41,7 @@
     "utf8": "^3.0.0"
   },
   "devDependencies": {
+    "jest": "^29.7.0",
     "rewire": "^9.0.1",
     "semver-regex": "^3.1.4"
   },
