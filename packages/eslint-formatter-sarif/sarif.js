@@ -171,11 +171,13 @@ module.exports = function (results, data) {
                 // Create a new entry in the rules dictionary.
                 sarifRules[message.ruleId] = {
                   id: message.ruleId,
-                  helpUri: meta.docs.url,
                   properties: {
                     category: meta.docs.category,
                   },
                 };
+                if (meta.docs.url) {
+                  sarifRules[message.ruleId].helpUri = meta.docs.url;
+                }
                 if (meta.docs.description) {
                   sarifRules[message.ruleId].shortDescription = {
                     text: meta.docs.description,
@@ -185,7 +187,6 @@ module.exports = function (results, data) {
               } else {
                 sarifRules[message.ruleId] = {
                   id: message.ruleId,
-                  helpUri: 'Please see details in message',
                   properties: {
                     category: 'No category provided',
                   },
