@@ -902,6 +902,35 @@ describe('formatter:sarif', () => {
     });
   });
 
+  describe('when passed a rule without a documentation URL', () => {
+    const ruleId = 'custom-rule-no-url';
+    const code = [
+      {
+        filePath: sourceFilePath1,
+        messages: [{ message: 'Custom error.', ruleId }],
+      },
+    ];
+
+    it.each([{}, { url: undefined }, { url: null }, { url: '' }])(
+      'omits helpUri for docs URL %j',
+      (urlProperty) => {
+        const rulesMeta = {
+          [ruleId]: {
+            docs: { description: 'Custom rule', category: 'Custom', ...urlProperty },
+          },
+        };
+        const log = JSON.parse(formatter(code, { rulesMeta }));
+        const rule = log.runs[0].tool.driver.rules[0];
+
+        expect(rule).not.toHaveProperty('helpUri');
+        expect(rule.id).toBe(ruleId);
+        expect(rule.shortDescription.text).toBe('Custom rule');
+        expect(rule.properties.category).toBe('Custom');
+        expect(log.runs[0].results[0].ruleIndex).toBe(0);
+      }
+    );
+  });
+
   describe('when passed rules without metadata', () => {
     const ruleId = 'fake/no-missing-meta';
     const code = [
