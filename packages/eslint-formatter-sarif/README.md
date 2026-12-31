@@ -4,7 +4,7 @@
 
 It is available as an npm module [@microsoft/eslint-formatter-sarif](https://www.npmjs.com/package/@microsoft/eslint-formatter-sarif).
 
-The formatter supports ESLint 9. Install a version of Node.js supported by the version of ESLint you use.
+The formatter supports ESLint 8 and later. Install a version of Node.js supported by the version of ESLint you use.
 
 # Installation and usage
 

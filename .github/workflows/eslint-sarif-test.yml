@@ -4,10 +4,32 @@ on:
     branches:
       - main
     paths:
+      - '.github/workflows/eslint-sarif-test.yml'
       - 'packages/eslint-formatter-sarif/**'
   workflow_dispatch:
 
 jobs:
+  eslint_compatibility:
+    name: 'SARIF formatter - ESLint ${{ matrix.eslint }}'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        eslint: [8, 9, 10]
+    defaults:
+      run:
+        working-directory: packages/eslint-formatter-sarif
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: volta-cli/action@615a78f6c83e116339c53b94f3f82b4d6c0b7d18 # v5.0.0
+      - name: Install ESLint and formatter dependencies
+        run: npm install --workspaces=false --no-save 'eslint@${{ matrix.eslint }}'
+      - name: Test the selected ESLint major
+        env:
+          ESLINT_MAJOR: ${{ matrix.eslint }}
+        run: |
+          node -e "require('node:assert').strictEqual(require('eslint/package.json').version.split('.')[0], process.env.ESLINT_MAJOR)"
+          npm test -- --runInBand --runTestsByPath __tests__/eslint-integration-test.js
+
   eslint_sarif_test:
     runs-on: ubuntu-latest
 
