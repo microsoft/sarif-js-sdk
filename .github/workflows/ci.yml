@@ -47,6 +47,10 @@ jobs:
         run: npm run build
       - name: test
         run: npm test
+      - name: publish dry-run
+        if: runner.os == 'Linux'
+        # Don't consult cached registry metadata for versions already on npm.
+        run: npm publish --workspaces --dry-run --offline --cache "$(mktemp -d)" --access public --tag beta
 
   floating-dependencies:
     # test using latest allowed dependencies within our semver ranges this is

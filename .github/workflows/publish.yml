@@ -1,0 +1,97 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to publish
+        required: true
+        type: choice
+        options:
+          - eslint-formatter-sarif
+          - jest-sarif
+          - sarif-builder
+          - sarif-matcher-utils
+      dist-tag:
+        description: npm dist-tag
+        required: true
+        type: choice
+        options:
+          - latest
+          - beta
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ inputs.package }}
+      cancel-in-progress: false
+    env:
+      PACKAGE: ${{ inputs.package }}
+      DIST_TAG: ${{ inputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: volta-cli/action@615a78f6c83e116339c53b94f3f82b4d6c0b7d18 # v5.0.0
+      - name: Validate release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$PACKAGE" in
+            eslint-formatter-sarif|jest-sarif|sarif-builder|sarif-matcher-utils) ;;
+            *) echo "::error::Unsupported package"; exit 1 ;;
+          esac
+          case "$DIST_TAG" in
+            latest|beta) ;;
+            *) echo "::error::Unsupported npm dist-tag"; exit 1 ;;
+          esac
+          version=$(node -p 'require(`./packages/${process.env.PACKAGE}/package.json`).version')
+          prerelease=false
+          if [[ ${version%%+*} == *-* ]]; then
+            prerelease=true
+            if [[ "$DIST_TAG" == latest ]]; then
+              echo "::error::Prerelease versions must use the beta dist-tag"
+              exit 1
+            fi
+          fi
+          tag="$PACKAGE@$version"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+            echo "::error::A GitHub tag or release already exists for $tag"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/sarif-publish.npmrc
+        run: |
+          if [[ -z "$NODE_AUTH_TOKEN" ]]; then
+            echo "::error::The NODE_AUTH_TOKEN repository secret is required"
+            exit 1
+          fi
+          printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          npm publish --workspace "@microsoft/$PACKAGE" --registry https://registry.npmjs.org --access public --tag "$DIST_TAG"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+        run: |
+          args=()
+          if [[ "$PRERELEASE" == true ]]; then
+            args+=(--prerelease)
+          elif [[ "$DIST_TAG" != latest ]]; then
+            args+=(--latest=false)
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes "${args[@]}"
