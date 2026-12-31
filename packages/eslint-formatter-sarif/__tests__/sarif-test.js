@@ -926,4 +926,45 @@ describe('formatter:sarif', () => {
       expect(log.runs[0].tool.driver.rules[0].properties.category).toBe('No category provided');
     });
   });
+
+  describe('when passed multiple results for the same file', () => {
+    const code = [
+      {
+        filePath: sourceFilePath1,
+        messages: [
+          {
+            message: 'Unexpected value.',
+            ruleId: 'no-unused-vars',
+            line: 1,
+            column: 1,
+          },
+        ],
+      },
+      {
+        filePath: sourceFilePath1,
+        messages: [
+          {
+            message: 'Unnecessary semicolon.',
+            ruleId: 'no-extra-semi',
+            line: 2,
+            column: 1,
+          },
+        ],
+      },
+    ];
+
+    it('should return a log with one artifact and the messages of every result', () => {
+      const log = JSON.parse(formatter(code, { rulesMeta: rules }));
+
+      expect(log.runs[0].artifacts).toHaveLength(1);
+      expect(log.runs[0].results).toHaveLength(2);
+      expect(log.runs[0].results.map((result) => result.message.text)).toEqual([
+        'Unexpected value.',
+        'Unnecessary semicolon.',
+      ]);
+      expect(log.runs[0].results[0].locations[0].physicalLocation.artifactLocation.index).toBe(0);
+      expect(log.runs[0].results[1].locations[0].physicalLocation.artifactLocation.index).toBe(0);
+      expect(log.runs[0].results[1].ruleIndex).toBe(1);
+    });
+  });
 });
