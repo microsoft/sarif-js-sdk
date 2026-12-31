@@ -45,6 +45,12 @@ function getResultLevel(message) {
   return 'warning';
 }
 
+function getFileUri(filePath) {
+  const fileUrl = url.pathToFileURL(filePath);
+  fileUrl.pathname = fileUrl.pathname.replace(/[[\]^|]/g, encodeURIComponent);
+  return fileUrl.href;
+}
+
 //------------------------------------------------------------------------------
 // Public Interface
 //------------------------------------------------------------------------------
@@ -96,6 +102,8 @@ module.exports = function (results, data) {
   let executionSuccessful = true;
 
   for (const result of results) {
+    const fileUri = getFileUri(result.filePath);
+
     // Only add it if not already there.
     if (typeof sarifFiles[result.filePath] === 'undefined') {
       sarifArtifactIndices[result.filePath] = nextArtifactIndex++;
@@ -105,7 +113,7 @@ module.exports = function (results, data) {
       // Create a new entry in the files dictionary.
       sarifFiles[result.filePath] = {
         location: {
-          uri: url.pathToFileURL(result.filePath),
+          uri: fileUri,
         },
       };
 
@@ -149,7 +157,7 @@ module.exports = function (results, data) {
             {
               physicalLocation: {
                 artifactLocation: {
-                  uri: url.pathToFileURL(result.filePath),
+                  uri: fileUri,
                   index: sarifArtifactIndices[result.filePath],
                 },
               },

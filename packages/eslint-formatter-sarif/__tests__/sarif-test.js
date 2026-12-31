@@ -8,6 +8,7 @@
 
 const semverRegex = require('semver-regex');
 const rewire = require('rewire');
+const url = require('url');
 const formatter = rewire('../sarif');
 
 //------------------------------------------------------------------------------
@@ -141,6 +142,41 @@ describe('formatter:sarif', () => {
       ).toBeTruthy();
       expect(log.runs[0].results[0].locations[0].physicalLocation.artifactLocation.index).toBe(0);
     });
+  });
+
+  it('should percent-encode file paths in artifacts, results, and notifications', () => {
+    const code = [
+      {
+        filePath: '[string]|^ 100%#? café.js',
+        messages: [
+          { message: 'Unexpected value.', severity: 2, ruleId: testRuleId },
+          { message: 'Internal error.', severity: 2 },
+        ],
+      },
+    ];
+    const restoreUrl = formatter.__set__('url', {
+      pathToFileURL: (filePath) => {
+        const href = url
+          .pathToFileURL(filePath)
+          .href.replace(/%5b|%5d|%7c/gi, (encoded) => decodeURIComponent(encoded));
+        return new URL(href);
+      },
+    });
+
+    try {
+      const run = JSON.parse(formatter(code, null)).runs[0];
+      const artifactUri = run.artifacts[0].location.uri;
+      const resultUri = run.results[0].locations[0].physicalLocation.artifactLocation.uri;
+      const notificationUri =
+        run.invocations[0].toolConfigurationNotifications[0].locations[0].physicalLocation
+          .artifactLocation.uri;
+
+      expect(artifactUri.endsWith('/%5Bstring%5D%7C%5E%20100%25%23%3F%20caf%C3%A9.js')).toBe(true);
+      expect(resultUri).toBe(artifactUri);
+      expect(notificationUri).toBe(artifactUri);
+    } finally {
+      restoreUrl();
+    }
   });
 
   describe('when passed one suppressedMessage', () => {
