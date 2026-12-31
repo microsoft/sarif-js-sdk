@@ -24,6 +24,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: npm-publish
     permissions:
       contents: write
     concurrency:
@@ -51,8 +52,12 @@ jobs:
             *) echo "::error::Unsupported npm dist-tag"; exit 1 ;;
           esac
           version=$(node -p 'require(`./packages/${process.env.PACKAGE}/package.json`).version')
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Package versions with build metadata are not supported"
+            exit 1
+          fi
           prerelease=false
-          if [[ ${version%%+*} == *-* ]]; then
+          if [[ "$version" == *-* ]]; then
             prerelease=true
             if [[ "$DIST_TAG" == latest ]]; then
               echo "::error::Prerelease versions must use the beta dist-tag"
@@ -61,13 +66,17 @@ jobs:
           fi
           tag="$PACKAGE@$version"
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
-          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+          release_pages=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases")
+          releases=$(jq '[.[][]] | sort_by(.created_at) | reverse' <<< "$release_pages")
+          release_tags=$(jq -r '.[].tag_name' <<< "$releases")
+          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$release_tags"; then
             echo "::error::A GitHub tag or release already exists for $tag"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          previous_tag=$(jq -r --arg prefix "$PACKAGE@" '[.[] | select(.draft == false and (.tag_name | startswith($prefix)))][0].tag_name // ""' <<< "$releases")
+          echo "previous_tag=$previous_tag" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run build
       - run: npm test
@@ -77,7 +86,7 @@ jobs:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/sarif-publish.npmrc
         run: |
           if [[ -z "$NODE_AUTH_TOKEN" ]]; then
-            echo "::error::The NODE_AUTH_TOKEN repository secret is required"
+            echo "::error::The npm-publish environment secret NODE_AUTH_TOKEN is required"
             exit 1
           fi
           printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
@@ -87,6 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          PREVIOUS_TAG: ${{ steps.release.outputs.previous_tag }}
         run: |
           args=()
           if [[ "$PRERELEASE" == true ]]; then
@@ -96,4 +106,10 @@ jobs:
           else
             args+=(--latest=false)
           fi
-          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes "${args[@]}"
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            args+=(--generate-notes --notes-start-tag "$PREVIOUS_TAG")
+          else
+            args+=(--notes "Published \`@microsoft/$PACKAGE\` to npm as \`$TAG\`.")
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+          gh release create "$TAG" --verify-tag "${args[@]}"

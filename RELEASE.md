@@ -9,9 +9,11 @@
    and then creates a GitHub release tagged `<package>@<version>` at the commit
    that was published (for example, `sarif-builder@1.0.0-beta.2`).
 
-The workflow requires the repository secret `NODE_AUTH_TOKEN` with npm publish
-access to the selected `@microsoft` package. CI runs a publish dry-run for each
-package without using that secret.
+Before running the workflow, configure the GitHub environment `npm-publish` to
+allow deployments only from the `main` branch (no tags). Add `NODE_AUTH_TOKEN`
+as an environment secret with npm publish access to the selected `@microsoft`
+package. Remove any repository-level copy of `NODE_AUTH_TOKEN`. CI runs a publish
+dry-run for each package without using that secret.
 
 If publishing succeeds but GitHub release creation fails, do not republish the
 same version. Verify the package version on npm and the source commit in the
