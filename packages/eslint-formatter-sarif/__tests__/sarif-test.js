@@ -8,6 +8,7 @@
 
 const semverRegex = require('semver-regex');
 const rewire = require('rewire');
+const path = require('path');
 const url = require('url');
 const formatter = rewire('../sarif');
 
@@ -177,6 +178,15 @@ describe('formatter:sarif', () => {
     } finally {
       restoreUrl();
     }
+  });
+
+  it('should preserve the native path when the filename contains a percent escape', () => {
+    const filePath = path.resolve('[string]', '100%20# caf\u00E9.js');
+    const run = JSON.parse(formatter([{ filePath, messages: [] }], null)).runs[0];
+    const uri = run.artifacts[0].location.uri;
+
+    expect(uri).toMatch(/\/%5Bstring%5D\/100%2520%23%20caf%C3%A9\.js$/);
+    expect(url.fileURLToPath(uri)).toBe(filePath);
   });
 
   describe('when passed one suppressedMessage', () => {
