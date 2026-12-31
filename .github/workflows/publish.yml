@@ -27,6 +27,7 @@ jobs:
     environment: npm-publish
     permissions:
       contents: write
+      id-token: write
     concurrency:
       group: publish-${{ inputs.package }}
       cancel-in-progress: false
@@ -66,37 +67,33 @@ jobs:
           fi
           tag="$PACKAGE@$version"
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
-          release_pages=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases")
-          releases=$(jq '[.[][]] | sort_by(.created_at) | reverse' <<< "$release_pages")
-          release_tags=$(jq -r '.[].tag_name' <<< "$releases")
+          release_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
           if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$release_tags"; then
             echo "::error::A GitHub tag or release already exists for $tag"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-          previous_tag=$(jq -r --arg prefix "$PACKAGE@" '[.[] | select(.draft == false and (.tag_name | startswith($prefix)))][0].tag_name // ""' <<< "$releases")
-          echo "previous_tag=$previous_tag" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - name: Publish to npm
+      - name: Verify the latest release is from current main
+        if: inputs.dist-tag == 'latest'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/sarif-publish.npmrc
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ -z "$NODE_AUTH_TOKEN" ]]; then
-            echo "::error::The npm-publish environment secret NODE_AUTH_TOKEN is required"
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+            echo "::error::Run the workflow from current main to publish with the latest dist-tag"
             exit 1
           fi
-          printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          npm publish --workspace "@microsoft/$PACKAGE" --registry https://registry.npmjs.org --access public --tag "$DIST_TAG"
+      - name: Publish to npm
+        run: npm publish --workspace "@microsoft/$PACKAGE" --registry https://registry.npmjs.org --access public --tag "$DIST_TAG" --ignore-scripts
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
-          PREVIOUS_TAG: ${{ steps.release.outputs.previous_tag }}
         run: |
           args=()
           if [[ "$PRERELEASE" == true ]]; then
@@ -106,10 +103,5 @@ jobs:
           else
             args+=(--latest=false)
           fi
-          if [[ -n "$PREVIOUS_TAG" ]]; then
-            args+=(--generate-notes --notes-start-tag "$PREVIOUS_TAG")
-          else
-            args+=(--notes "Published \`@microsoft/$PACKAGE\` to npm as \`$TAG\`.")
-          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
-          gh release create "$TAG" --verify-tag "${args[@]}"
+          gh release create "$TAG" --verify-tag --notes "Published \`@microsoft/$TAG\` to npm." "${args[@]}"
