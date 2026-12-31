@@ -9,6 +9,7 @@
 const semverRegex = require('semver-regex');
 const rewire = require('rewire');
 const formatter = rewire('../sarif');
+const configuredFormatter = require('../sarif');
 
 //------------------------------------------------------------------------------
 // Global Test Content
@@ -185,6 +186,73 @@ describe('formatter:sarif', () => {
       expect(log.runs[0].results[0].suppressions[0].justification).toBe(
         code[0].suppressedMessages[0].suppressions[0].justification
       );
+    });
+  });
+
+  describe('when configuring suppressed messages', () => {
+    const originalValue = process.env.SARIF_ESLINT_IGNORE_SUPPRESSED;
+    const code = [
+      {
+        filePath: sourceFilePath1,
+        messages: [{ message: 'Active message.', severity: 2, ruleId: 'no-unused-vars' }],
+        suppressedMessages: [
+          {
+            message: 'Suppressed message.',
+            severity: 1,
+            ruleId: 'no-extra-semi',
+            suppressions: [{ kind: 'directive', justification: 'foo' }],
+          },
+          { message: 'Suppressed notification.', severity: 2, ruleId: null },
+        ],
+      },
+      {
+        filePath: sourceFilePath2,
+        messages: [{ message: 'Another active message.', severity: 1, ruleId: 'no-unused-vars' }],
+      },
+    ];
+
+    afterEach(() => {
+      if (typeof originalValue === 'undefined') {
+        delete process.env.SARIF_ESLINT_IGNORE_SUPPRESSED;
+      } else {
+        process.env.SARIF_ESLINT_IGNORE_SUPPRESSED = originalValue;
+      }
+    });
+
+    it.each([undefined, 'false', 'TRUE'])(
+      'includes suppressed messages when the option is %s',
+      (value) => {
+        if (typeof value === 'undefined') {
+          delete process.env.SARIF_ESLINT_IGNORE_SUPPRESSED;
+        } else {
+          process.env.SARIF_ESLINT_IGNORE_SUPPRESSED = value;
+        }
+
+        const run = JSON.parse(configuredFormatter(code, { rulesMeta: rules })).runs[0];
+        expect(run.results.map((result) => result.message.text)).toEqual([
+          'Active message.',
+          'Suppressed message.',
+          'Another active message.',
+        ]);
+        expect(run.results[1].suppressions[0].kind).toBe('inSource');
+        expect(run.invocations[0].toolConfigurationNotifications[0].message.text).toBe(
+          'Suppressed notification.'
+        );
+      }
+    );
+
+    it('omits suppressed messages and their metadata when enabled', () => {
+      process.env.SARIF_ESLINT_IGNORE_SUPPRESSED = 'true';
+
+      const run = JSON.parse(configuredFormatter(code, { rulesMeta: rules })).runs[0];
+      expect(run.results.map((result) => result.message.text)).toEqual([
+        'Active message.',
+        'Another active message.',
+      ]);
+      expect(run.results[0].suppressions).toBeUndefined();
+      expect(run.tool.driver.rules.map((rule) => rule.id)).toEqual(['no-unused-vars']);
+      expect(run.invocations).toBeUndefined();
+      expect(code[0].suppressedMessages).toHaveLength(2);
     });
   });
 

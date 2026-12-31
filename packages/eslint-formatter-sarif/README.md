@@ -36,6 +36,16 @@ To disable content embedding:
 set SARIF_ESLINT_EMBED=
 ```
 
+By default, suppressed ESLint messages are included in the SARIF output. To omit
+them, set the following environment variable before running ESLint:
+
+```bat
+set SARIF_ESLINT_IGNORE_SUPPRESSED=true
+```
+
+Only the exact value `true` enables this option. Unset the variable to include
+suppressed messages again.
+
 To run unit tests:
 
 ```bat
