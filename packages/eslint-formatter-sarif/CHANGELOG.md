@@ -1,4 +1,13 @@
 
+## eslint-formatter-sarif@3.2.0
+
+* [#146](https://github.com/microsoft/sarif-js-sdk/pull/146) Support ESLint 8 and later as an optional peer dependency. Install ESLint separately if your project does not already provide it.
+* [#145](https://github.com/microsoft/sarif-js-sdk/pull/145) Keep messages from repeated results for the same file.
+* [#147](https://github.com/microsoft/sarif-js-sdk/pull/147) Omit invalid help links for undocumented rules.
+* [#148](https://github.com/microsoft/sarif-js-sdk/pull/148) Percent-encode file URIs in SARIF output.
+* [#149](https://github.com/microsoft/sarif-js-sdk/pull/149) Document why suppressed ESLint findings are excluded.
+* Update the jschardet and lodash runtime dependencies.
+
 ## eslint-formatter-sarif@3.0.0 (2022-04-29)
 
 #### :boom: Breaking Change
