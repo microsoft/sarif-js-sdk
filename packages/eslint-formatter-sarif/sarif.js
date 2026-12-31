@@ -129,134 +129,133 @@ module.exports = function (results, data) {
           console.log(error);
         }
       }
+    }
 
-      const containsSuppressedMessages =
-        result.suppressedMessages && result.suppressedMessages.length > 0;
-      const messages =
-        containsSuppressedMessages && !ignoreSuppressed
-          ? [...result.messages, ...result.suppressedMessages]
-          : result.messages;
+    const containsSuppressedMessages =
+      result.suppressedMessages && result.suppressedMessages.length > 0;
+    const messages =
+      containsSuppressedMessages && !ignoreSuppressed
+        ? [...result.messages, ...result.suppressedMessages]
+        : result.messages;
 
-      if (messages.length > 0) {
-        for (const message of messages) {
-          const sarifRepresentation = {
-            level: getResultLevel(message),
-            message: {
-              text: message.message,
-            },
-            locations: [
-              {
-                physicalLocation: {
-                  artifactLocation: {
-                    uri: url.pathToFileURL(result.filePath),
-                    index: sarifArtifactIndices[result.filePath],
-                  },
+    if (messages.length > 0) {
+      for (const message of messages) {
+        const sarifRepresentation = {
+          level: getResultLevel(message),
+          message: {
+            text: message.message,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: {
+                  uri: url.pathToFileURL(result.filePath),
+                  index: sarifArtifactIndices[result.filePath],
                 },
               },
-            ],
-          };
+            },
+          ],
+        };
 
-          if (message.ruleId) {
-            sarifRepresentation.ruleId = message.ruleId;
+        if (message.ruleId) {
+          sarifRepresentation.ruleId = message.ruleId;
 
-            if (rulesMeta && typeof sarifRules[message.ruleId] === 'undefined') {
-              const meta = rulesMeta[message.ruleId];
+          if (rulesMeta && typeof sarifRules[message.ruleId] === 'undefined') {
+            const meta = rulesMeta[message.ruleId];
 
-              // An unknown ruleId will return null. This check prevents unit test failure.
-              if (meta) {
-                sarifRuleIndices[message.ruleId] = nextRuleIndex++;
+            // An unknown ruleId will return null. This check prevents unit test failure.
+            if (meta) {
+              sarifRuleIndices[message.ruleId] = nextRuleIndex++;
 
-                if (meta.docs) {
-                  // Create a new entry in the rules dictionary.
-                  sarifRules[message.ruleId] = {
-                    id: message.ruleId,
-                    helpUri: meta.docs.url,
-                    properties: {
-                      category: meta.docs.category,
-                    },
-                  };
-                  if (meta.docs.description) {
-                    sarifRules[message.ruleId].shortDescription = {
-                      text: meta.docs.description,
-                    };
-                  }
-                  // Some rulesMetas do not have docs property
-                } else {
-                  sarifRules[message.ruleId] = {
-                    id: message.ruleId,
-                    helpUri: 'Please see details in message',
-                    properties: {
-                      category: 'No category provided',
-                    },
+              if (meta.docs) {
+                // Create a new entry in the rules dictionary.
+                sarifRules[message.ruleId] = {
+                  id: message.ruleId,
+                  helpUri: meta.docs.url,
+                  properties: {
+                    category: meta.docs.category,
+                  },
+                };
+                if (meta.docs.description) {
+                  sarifRules[message.ruleId].shortDescription = {
+                    text: meta.docs.description,
                   };
                 }
+                // Some rulesMetas do not have docs property
+              } else {
+                sarifRules[message.ruleId] = {
+                  id: message.ruleId,
+                  helpUri: 'Please see details in message',
+                  properties: {
+                    category: 'No category provided',
+                  },
+                };
               }
             }
-
-            if (sarifRuleIndices[message.ruleId] !== 'undefined') {
-              sarifRepresentation.ruleIndex = sarifRuleIndices[message.ruleId];
-            }
-
-            if (containsSuppressedMessages && !ignoreSuppressed) {
-              sarifRepresentation.suppressions = message.suppressions
-                ? message.suppressions.map((suppression) => {
-                    return {
-                      kind: suppression.kind === 'directive' ? 'inSource' : 'external',
-                      justification: suppression.justification,
-                    };
-                  })
-                : [];
-            }
-          } else {
-            // ESLint produces a message with no ruleId when it encounters an internal
-            // error. SARIF represents this as a tool execution notification rather
-            // than as a result, and a notification has a descriptor.id property rather
-            // than a ruleId property.
-            sarifRepresentation.descriptor = {
-              id: internalErrorId,
-            };
-
-            // As far as we know, whenever ESLint produces a message with no rule id,
-            // it has severity: 2 which corresponds to a SARIF error. But check here
-            // anyway.
-            if (sarifRepresentation.level === 'error') {
-              // An error-level notification means that the tool failed to complete
-              // its task.
-              executionSuccessful = false;
-            }
           }
 
-          if (message.line > 0 || message.column > 0) {
-            sarifRepresentation.locations[0].physicalLocation.region = {};
-            if (message.line > 0) {
-              sarifRepresentation.locations[0].physicalLocation.region.startLine = message.line;
-            }
-            if (message.column > 0) {
-              sarifRepresentation.locations[0].physicalLocation.region.startColumn = message.column;
-            }
-            if (message.endLine > 0) {
-              sarifRepresentation.locations[0].physicalLocation.region.endLine = message.endLine;
-            }
-            if (message.endColumn > 0) {
-              sarifRepresentation.locations[0].physicalLocation.region.endColumn =
-                message.endColumn;
-            }
+          if (typeof sarifRuleIndices[message.ruleId] !== 'undefined') {
+            sarifRepresentation.ruleIndex = sarifRuleIndices[message.ruleId];
           }
 
-          if (message.source) {
-            // Create an empty region if we don't already have one from the line / column block above.
-            sarifRepresentation.locations[0].physicalLocation.region =
-              sarifRepresentation.locations[0].physicalLocation.region || {};
-            sarifRepresentation.locations[0].physicalLocation.region.snippet = {
-              text: message.source,
-            };
+          if (containsSuppressedMessages && !ignoreSuppressed) {
+            sarifRepresentation.suppressions = message.suppressions
+              ? message.suppressions.map((suppression) => {
+                  return {
+                    kind: suppression.kind === 'directive' ? 'inSource' : 'external',
+                    justification: suppression.justification,
+                  };
+                })
+              : [];
           }
+        } else {
+          // ESLint produces a message with no ruleId when it encounters an internal
+          // error. SARIF represents this as a tool execution notification rather
+          // than as a result, and a notification has a descriptor.id property rather
+          // than a ruleId property.
+          sarifRepresentation.descriptor = {
+            id: internalErrorId,
+          };
 
-          if (message.ruleId) {
-            sarifResults.push(sarifRepresentation);
-          } else {
-            toolConfigurationNotifications.push(sarifRepresentation);
+          // As far as we know, whenever ESLint produces a message with no rule id,
+          // it has severity: 2 which corresponds to a SARIF error. But check here
+          // anyway.
+          if (sarifRepresentation.level === 'error') {
+            // An error-level notification means that the tool failed to complete
+            // its task.
+            executionSuccessful = false;
           }
+        }
+
+        if (message.line > 0 || message.column > 0) {
+          sarifRepresentation.locations[0].physicalLocation.region = {};
+          if (message.line > 0) {
+            sarifRepresentation.locations[0].physicalLocation.region.startLine = message.line;
+          }
+          if (message.column > 0) {
+            sarifRepresentation.locations[0].physicalLocation.region.startColumn = message.column;
+          }
+          if (message.endLine > 0) {
+            sarifRepresentation.locations[0].physicalLocation.region.endLine = message.endLine;
+          }
+          if (message.endColumn > 0) {
+            sarifRepresentation.locations[0].physicalLocation.region.endColumn = message.endColumn;
+          }
+        }
+
+        if (message.source) {
+          // Create an empty region if we don't already have one from the line / column block above.
+          sarifRepresentation.locations[0].physicalLocation.region =
+            sarifRepresentation.locations[0].physicalLocation.region || {};
+          sarifRepresentation.locations[0].physicalLocation.region.snippet = {
+            text: message.source,
+          };
+        }
+
+        if (message.ruleId) {
+          sarifResults.push(sarifRepresentation);
+        } else {
+          toolConfigurationNotifications.push(sarifRepresentation);
         }
       }
     }
