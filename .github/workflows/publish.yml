@@ -142,4 +142,4 @@ jobs:
             args+=(--latest=false)
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
-          gh release create "$TAG" --verify-tag --notes "Published \`@microsoft/$TAG\` to npm." "${args[@]}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --notes "Published \`@microsoft/$TAG\` to npm." "${args[@]}"
