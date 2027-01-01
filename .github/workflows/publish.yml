@@ -20,25 +20,60 @@ on:
           - latest
           - beta
 
+concurrency:
+  group: publish-${{ inputs.package }}
+  cancel-in-progress: false
+
 jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      PACKAGE: ${{ inputs.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: volta-cli/action@615a78f6c83e116339c53b94f3f82b4d6c0b7d18 # v5.0.0
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Pack selected package
+        run: |
+          packed=$(npm pack --workspace "@microsoft/$PACKAGE" --ignore-scripts --json)
+          tarball=$(jq -er 'if length == 1 then .[0].filename else error("Expected one package") end' <<< "$packed")
+          mv -- "$tarball" "$RUNNER_TEMP/package.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: npm-package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package.tgz
+          if-no-files-found: error
+
   publish:
+    needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: npm-publish
     permissions:
       contents: write
       id-token: write
-    concurrency:
-      group: publish-${{ inputs.package }}
-      cancel-in-progress: false
     env:
       PACKAGE: ${{ inputs.package }}
       DIST_TAG: ${{ inputs.dist-tag }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: volta-cli/action@615a78f6c83e116339c53b94f3f82b4d6c0b7d18 # v5.0.0
+        with:
+          node-version: '22.23.2'
+          npm-version: '11.6.2'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/npm-package
       - name: Validate release
         id: release
         env:
@@ -52,9 +87,15 @@ jobs:
             latest|beta) ;;
             *) echo "::error::Unsupported npm dist-tag"; exit 1 ;;
           esac
-          version=$(node -p 'require(`./packages/${process.env.PACKAGE}/package.json`).version')
+          manifest=$(tar -xOzf "$RUNNER_TEMP/npm-package/package.tgz" package/package.json)
+          version=$(jq -er --arg name "@microsoft/$PACKAGE" \
+            'if .name == $name then .version else error("Artifact package does not match the selected workspace") end' <<< "$manifest")
           if [[ "$version" == *+* ]]; then
             echo "::error::Package versions with build metadata are not supported"
+            exit 1
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid package version in the artifact"
             exit 1
           fi
           prerelease=false
@@ -74,9 +115,6 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
       - name: Verify the latest release is from current main
         if: inputs.dist-tag == 'latest'
         env:
@@ -88,7 +126,7 @@ jobs:
             exit 1
           fi
       - name: Publish to npm
-        run: npm publish --workspace "@microsoft/$PACKAGE" --registry https://registry.npmjs.org --access public --tag "$DIST_TAG" --ignore-scripts
+        run: npm publish "$RUNNER_TEMP/npm-package/package.tgz" --registry https://registry.npmjs.org --access public --tag "$DIST_TAG" --ignore-scripts
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
